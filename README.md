@@ -19,7 +19,7 @@ A MiskolcOn adapterei hét új miskolci forrást adnak a vármegyei kereséshez:
 
 A közzétett BorsodON Worker régi verziója a `/fetch` útvonalon 404-et ad. Ezért a jelenlegi Pages-konfiguráció a hét új forráshoz a már telepített MiskolcOn Workert használja, a meglévő forrásokhoz pedig a BorsodON Workert. Ehhez a beállításhoz elég a felületet közzétenni; nem kell újratelepíteni a Workereket. A régebbi proxy-válaszokat a felület mindkét Worker esetén jelöli.
 
-A böngésző telepítés menüpontjából a BorsodON önálló alkalmazásként megnyitható. Az első sikeres online megnyitás után offline is betölt a felület és a településlista. A legfeljebb 24 órával korábban ellenőrzött, az adott kereséshez mentett találatok régebbi adatként jelenhetnek meg. A Worker-válaszokat a service worker nem tárolja; új adatokhoz, képekhez és külső linkekhez internetkapcsolat kell. A statikus felület módosításakor növeld a [service worker](sw.js) cache-verzióját.
+A böngésző telepítés menüpontjából a BorsodON önálló alkalmazásként megnyitható. Az első sikeres online megnyitás után offline is betölt a felület és a településlista. A legfeljebb 24 órával korábban ellenőrzött, az adott kereséshez mentett találatok régebbi adatként jelenhetnek meg. A Worker-válaszokat a service worker nem tárolja; új adatokhoz, képekhez és külső linkekhez internetkapcsolat kell. A statikus felület módosításakor növeld a [service worker](sw.js) cache-verzióját. Az új változat az összes szükséges fájl letöltése után aktiválódik; a már nyitott felület újratöltéskor frissül. Ha egy régebbi telepítés továbbra is 404-et jelez, böngészőben nyisd meg a Pages-címet, és töltsd újra `Ctrl+Shift+R`-rel.
 
 ## Ellenőrzött források
 

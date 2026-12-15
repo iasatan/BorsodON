@@ -1,6 +1,6 @@
 const scope = self.registration.scope;
 const prefix = `borsodon-shell:${scope}:`;
-const version = `${prefix}v3`;
+const version = `${prefix}v4`;
 const index = new URL('index.html', scope).href;
 const shell = new Set([
   'index.html', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png',
@@ -14,9 +14,11 @@ const shell = new Set([
 ].map(path => new URL(path, scope).href));
 
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(version).then(cache => cache.addAll(
-    [...shell].map(url => new Request(url, { cache: 'reload' }))
-  )));
+  event.waitUntil((async () => {
+    const cache = await caches.open(version);
+    await cache.addAll([...shell].map(url => new Request(url, { cache: 'reload' })));
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {
