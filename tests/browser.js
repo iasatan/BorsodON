@@ -31,7 +31,7 @@ async function smoke() {
   await until(() => $('cards').textContent.includes('Tesztesemény'), 'Successful source did not render');
   assert($('status').textContent.includes('Részleges találatok'), 'Results did not appear before the slow source finished');
   await until(() => $('status').textContent.includes('befejeződött'), 'Sources did not finish');
-  await until(() => $('cards').textContent.includes('Tesztvetítés'), 'Cinema source did not render');
+  await until(() => $('cards').textContent.includes('Tesztvetítés'), 'Cinema did not render via the dedicated Miskolc Worker');
   assert($('count').textContent.includes('2/'), 'Successful source count is wrong');
   const screenings = () => [...$('cards').children].filter(card => card.textContent.includes('Tesztvetítés'));
   assert(screenings().length === 2, 'Cinema showtimes were lost, merged or assigned an incorrect city');

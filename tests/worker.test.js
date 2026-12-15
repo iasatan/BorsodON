@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createWorker } from '../worker/index.js';
 import { validDay } from '../js/dates.js';
 import { miskolcRoute } from '../worker/miskolc.ts';
+import { createRequester } from '../site/lib/discovery.js';
 
 const origin = 'https://test.github.io';
 const allow = { limit: async () => ({ success: true }) };
@@ -138,4 +139,20 @@ test('all imported adapters preserve their published resource contract', () => {
     'filterParams[startDate]': '2026-12-19', 'filterParams[endDate]': '2026-12-19', offset: '7'
   });
   assert.equal(resolve('source=mkk&resource=calendar&date=2026-12-19&page=8'), null);
+});
+
+test('the Miskolc requester preserves the verification time and cache state from either Worker', async t => {
+  const verifiedAt = '2026-12-15T07:30:00Z';
+  const request = createRequester('https://proxy.example.test', 1, new AbortController().signal);
+  const responses = [
+    { 'X-Cache': 'stale' },
+    { 'X-Source-Cache': 'stale' },
+    { 'X-Cache': 'hit' }
+  ];
+  t.mock.method(globalThis, 'fetch', async () => new Response('body', {
+    headers: { 'X-Verified-At': verifiedAt, ...responses.shift() }
+  }));
+  for (const [id, stale] of [['library', true], ['visit', true], ['dvtk', false]]) {
+    assert.deepEqual(await request({ id }, { resource: 'list' }), { content: 'body', verifiedAt, stale });
+  }
 });

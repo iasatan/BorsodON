@@ -31,7 +31,8 @@ export function createRequester(workerUrl, concurrency, signal) {
         if (!verifiedAt || !Number.isFinite(Date.parse(verifiedAt))) throw new Error("A proxy ellenőrzési időbélyege hiányzik.");
         const content = await response.text();
         if (content.length > 2 * 1024 * 1024) throw new Error("Túl nagy forrásválasz.");
-        return { content, verifiedAt, stale: response.headers.get("X-Source-Cache") === "stale" };
+        const cacheState = response.headers.get("X-Source-Cache") ?? response.headers.get("X-Cache");
+        return { content, verifiedAt, stale: cacheState === "stale" };
       } catch (error) {
         if (signal.aborted) throw signal.reason;
         if (controller.signal.aborted) throw new Error("A kérés időkorlátja lejárt.");
@@ -70,7 +71,7 @@ export async function discoverSource(source, options) {
   };
   try {
     const result = await source.load(context);
-    if (stale) warnings.push("Korábbi proxy-gyorsítótárból; a háttérben frissül, a mostani elérhetőség nem igazolt.");
+    if (stale) warnings.push("Korábbi proxy-gyorsítótárból; a mostani elérhetőség nem igazolt.");
     return { events, warnings: [...new Set([...warnings, ...result.warnings])], coverage: result.coverage, verifiedAt, stale };
   } catch (error) {
     if (options.signal.aborted) throw error;

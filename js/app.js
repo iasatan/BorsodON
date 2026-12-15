@@ -38,7 +38,7 @@ const stateLabels = {
   failed: 'A forrás nem érhető el'
 };
 
-let geo, worker, controller;
+let geo, worker, miskolcWorker, controller;
 let days = [today()];
 let jobs = [];
 let outcomes = new Map();
@@ -163,7 +163,10 @@ function discover(force = false) {
     scheduleRender();
   };
   void eachLimited(jobs, 4,
-    job => collect(job, { worker, days: selectedDays, geo, signal, force, publish: result => publish(job, result) }),
+    job => collect(job, {
+      worker: job.source.load && miskolcWorker ? workerOrigin(miskolcWorker) : worker,
+      days: selectedDays, geo, signal, force, publish: result => publish(job, result)
+    }),
     (job, { error }) => {
       if (!error) return;
       console.error(job.source.name, error);
@@ -285,6 +288,7 @@ async function start() {
     return;
   }
   worker = workerOrigin(configured);
+  miskolcWorker = document.querySelector('meta[name="borsodon-miskolc-worker"]')?.content.trim();
   discover();
 }
 

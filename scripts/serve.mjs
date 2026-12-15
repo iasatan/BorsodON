@@ -10,6 +10,7 @@ const fixtures = process.argv.includes('--fixtures');
 // --live runs the real Worker handler locally against the real public sources (no fixtures).
 const live = !fixtures && process.argv.includes('--live');
 const localWorker = fixtures || live;
+const miskolcWorkerOrigin = fixtures ? `http://${host}:${port + 2}` : workerOrigin;
 const mime = { html: 'text/html', js: 'text/javascript', css: 'text/css', json: 'application/json',
   webmanifest: 'application/manifest+json', svg: 'image/svg+xml', png: 'image/png' };
 
@@ -27,7 +28,10 @@ createServer(async (request, response) => {
     if (path === '/index.html' && (localWorker || process.env.BORSODON_WORKER_URL)) {
       const url = new URL(localWorker ? workerOrigin : process.env.BORSODON_WORKER_URL);
       if (url.pathname !== '/' || !['https:', 'http:'].includes(url.protocol)) throw new Error('Use a Worker origin');
-      body = body.replace(/<meta name="borsodon-worker" content="[^"]*">/, `<meta name="borsodon-worker" content="${url.origin.replaceAll('"', '&quot;')}">`);
+      body = body
+        .replace(/<meta name="borsodon-worker" content="[^"]*">/, `<meta name="borsodon-worker" content="${url.origin.replaceAll('"', '&quot;')}">`)
+        .replace(/<meta name="borsodon-miskolc-worker" content="[^"]*">/,
+          `<meta name="borsodon-miskolc-worker" content="${fixtures ? miskolcWorkerOrigin : ''}">`);
     }
     response.writeHead(200, {
       'Content-Type': mime[path.split('.').at(-1)] + (path.endsWith('.png') ? '' : '; charset=utf-8'),
@@ -69,13 +73,27 @@ if (localWorker) {
       return new Response(null, { status: 503 });
     }
   });
-  createServer(async (incoming, outgoing) => {
-    const request = new Request(new URL(incoming.url, workerOrigin), {
-      method: incoming.method, headers: { ...incoming.headers, 'CF-Connecting-IP': host }
-    });
-    const response = await worker.fetch(request, { FRONTEND_ORIGIN: origin, CLIENT_LIMIT: allow, UPSTREAM_LIMIT: allow });
-    outgoing.writeHead(response.status, Object.fromEntries(response.headers)).end(Buffer.from(await response.arrayBuffer()));
-  }).listen(port + 1, host, () => console.log(live
-    ? `Live Worker: ${workerOrigin}; app: ${origin}/; source check: ${origin}/tests/live.html`
-    : `Fixture Worker: ${workerOrigin}; tests: ${origin}/tests/browser.html`));
+  for (const endpoint of fixtures ? [workerOrigin, miskolcWorkerOrigin] : [workerOrigin]) {
+    const miskolc = endpoint !== workerOrigin;
+    createServer(async (incoming, outgoing) => {
+      const url = new URL(incoming.url, endpoint);
+      if (fixtures && (url.pathname === '/fetch') !== miskolc) {
+        outgoing.writeHead(404, { 'Access-Control-Allow-Origin': origin }).end('Unknown source');
+        return;
+      }
+      const request = new Request(url, {
+        method: incoming.method, headers: { ...incoming.headers, 'CF-Connecting-IP': host }
+      });
+      const response = await worker.fetch(request, { FRONTEND_ORIGIN: origin, CLIENT_LIMIT: allow, UPSTREAM_LIMIT: allow });
+      const headers = Object.fromEntries(response.headers);
+      if (miskolc && headers['x-source-cache']) {
+        headers['x-cache'] = headers['x-source-cache'];
+        delete headers['x-source-cache'];
+        headers['access-control-expose-headers'] = 'X-Verified-At, X-Cache';
+      }
+      outgoing.writeHead(response.status, headers).end(Buffer.from(await response.arrayBuffer()));
+    }).listen(Number(new URL(endpoint).port), host, () => console.log(live
+      ? `Live Worker: ${endpoint}; app: ${origin}/; source check: ${origin}/tests/live.html`
+      : `Fixture Worker: ${endpoint}; tests: ${origin}/tests/browser.html`));
+  }
 }
