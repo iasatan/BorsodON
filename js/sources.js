@@ -4,16 +4,21 @@ import { cityPage, ozd, szerencs } from './adapters/feeds.js';
 import { aggtelek, bukk, county, kolor, matyo, mnsz, muha, tisza, tokaj, zemplen } from './adapters/listings.js';
 import { normalize, onDays } from './events.js';
 import { readCache, writeCache } from './storage.js';
+import { collectMiskolc, isMiskolcDay, miskolcSources } from './miskolc.js';
 
 const parsers = { muha, ozd, tisza, kolor, matyo, bukk, aggtelek, zemplen, county, tokaj, mnsz };
 const pagedParsers = { miskolc: cityPage, szerencs };
-export const registry = Object.entries(sourceList).map(([id, source]) => ({
+export const registry = [...Object.entries(sourceList).map(([id, source]) => ({
   ...source, id, parse: parsers[id]
-}));
+})), ...miskolcSources];
 
 export function jobsFor(days, places, now = today()) {
   return registry.flatMap(source => {
     if (source.municipality && places.size && !places.has(source.municipality)) return [];
+    if (source.load) {
+      const dates = days.filter(isMiskolcDay);
+      return dates.length ? [{ source, dates, key: `${source.id}:${dates.join(',')}` }] : [];
+    }
     if (source.month && !days.some(day => Number(day.slice(5, 7)) === source.month)) return [];
     if (!source.period) return [{ source, dates: [], key: source.id }];
     const earliest = addDays(now, -366);
@@ -54,10 +59,37 @@ function chunkUrl(worker, source, date, page) {
 export async function collect(job, { worker, days, geo, signal, publish, force = false }) {
   const { source, key } = job;
   const cached = readCache(key);
+  if (globalThis.navigator?.onLine === false) {
+    const state = cached ? 'stale' : 'failed';
+    const problem = 'Nincs internetkapcsolat';
+    publish(source.load ? { miskolcEvents: cached?.events ?? [], state, problem }
+      : { events: onDays(cached?.events ?? [], days), state, problem });
+    return;
+  }
   if (cached) {
     const fresh = !force && Date.now() - cached.savedAt < 5 * 60_000;
-    publish({ events: onDays(cached.events, days), state: fresh ? 'ok' : 'refreshing' });
+    publish(source.load ? { miskolcEvents: cached.events, state: fresh ? 'ok' : 'refreshing' }
+      : { events: onDays(cached.events, days), state: fresh ? 'ok' : 'refreshing' });
     if (fresh) return;
+  }
+  if (source.load) {
+    const result = await collectMiskolc(source, {
+      worker, signal, days: job.dates,
+      onProgress: events => {
+        if (events.length) publish({ miskolcEvents: events, state: 'refreshing' });
+      }
+    });
+    if (signal.aborted) return;
+    const { error, events, stale, warnings } = result;
+    const partial = warnings.length > 0;
+    const available = events.length || (!error && !partial && !stale) ? events : cached?.events ?? [];
+    if (!partial && !stale && !error) writeCache(key, events);
+    publish({
+      miskolcEvents: available,
+      state: error ? (events.length ? 'partial' : cached ? 'stale' : 'failed') : stale ? 'stale' : partial ? 'partial' : 'ok',
+      problem: error ?? warnings[0]
+    });
+    return;
   }
   const events = [];
   let healthy = false;

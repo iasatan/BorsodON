@@ -2,16 +2,22 @@
 
 Magyar nyelvű programkereső Borsod-Abaúj-Zemplén vármegyéhez. Válassz napot vagy hétvégét, majd szűrj település, légvonalbeli távolság, kategória vagy kulcsszó szerint. A találatok forrásonként érkeznek; a forrásállapot mutatja, mi sikerült, mi hiányos, és mikor kell régebbi másolatra támaszkodni.
 
-A felület statikus HTML, CSS és JavaScript. A Cloudflare Worker csak az engedélyezett nyilvános forrásokat olvassa és gyorsítótárazza; az események feldolgozása, szűrése és összevonása a böngészőben történik. Nincs adatbázis, felhasználói fiók, build, ütemezett vagy fizetős szolgáltatás.
+A felület statikus HTML, CSS és JavaScript; a Pages közzétételéhez nincs frontend-build. A Cloudflare Worker csak az engedélyezett nyilvános forrásokat olvassa és gyorsítótárazza. Az új miskolci Worker-útvonalak és a robots.txt-értelmezés TypeScriptben készültek; az események feldolgozása, szűrése és összevonása a böngészőben történik. Nincs adatbázis, felhasználói fiók, ütemezett vagy fizetős szolgáltatás.
 
 ## Telepítés
 
 1. Hozz létre egy önálló, nyilvános GitHub-tárolót, és töltsd fel a projektet a `main` ágra. A GitHub-tároló **Settings → Pages** menüjében válaszd a **Deploy from a branch → main → / (root)** beállítást. Nem kell GitHub Actions-munkafolyamat. A `.nojekyll` fájl maradjon a gyökérben.
-2. Telepíts Node.js 22+-t és a Wrangler 4 CLI-t (`npm install -g wrangler@4`). Jelentkezz be a Cloudflare-fiókodba a `wrangler login` paranccsal. A telepítéshez használható a Workers Free csomag; az eseményforrások nem igényelnek API-kulcsot.
+2. Telepíts Node.js 24+-t, majd futtasd az `npm ci` és a `npx wrangler login` parancsot. A telepítéshez használható a Workers Free csomag; az eseményforrások nem igényelnek API-kulcsot.
 3. A [Wrangler-konfigurációban](worker/wrangler.toml) állítsd a `FRONTEND_ORIGIN` értékét például `https://felhasznalonev.github.io`-ra. **Ne** add hozzá a `/borsodon/` útvonalat vagy a záró perjelet. Saját domain esetén a tényleges éles origint add meg. Ha fiókodban más Worker is használja a megadott rate-limit namespace azonosítókat, válassz két másik, egymástól különböző azonosítót.
-4. A projekt gyökeréből futtasd a `wrangler deploy --config worker/wrangler.toml` parancsot (PowerShellben szükség esetén `wrangler.cmd`). Jegyezd fel a kiírt `https://…workers.dev` címet.
+4. A projekt gyökeréből futtasd az `npm run worker:check`, majd az `npm run worker:deploy` parancsot (PowerShellben szükség esetén `npm.cmd`). Jegyezd fel a kiírt `https://…workers.dev` címet.
 5. Az [index.html](index.html) fájlban töltsd ki a `borsodon-worker` metacímkét a Worker originjével, például `<meta name="borsodon-worker" content="https://borsodon.pelda.workers.dev">`. Töltsd fel a változást a Pages-ágra. Üres értéknél az oldal jelzi, hogy még nincs beállított adatforrás-proxy.
 6. Nyisd meg a Pages-címet. A böngésző hálózati nézetében egy sikeres `/source/…` válaszon ellenőrizd a `200` állapotot, a Pages originjére korlátozott `Access-Control-Allow-Origin` fejlécet és az `X-Verified-At` időbélyeget. Ellenőrizd a felületen is a sikeres források számát, és nyiss meg egy találatot a kiadónál. Egy adott napra nem garantált, hogy van találat.
+
+## Miskolci források és offline mód
+
+A MiskolcOn adapterei hét új miskolci forrást adnak a vármegyei kereséshez: a II. Rákóczi Ferenc Könyvtár, a Miskolci Kulturális Központ, a VisitMiskolc, a Programradar, a Programradar moziműsora, a Miskolci Szimfonikus Zenekar és a DVTK. A már meglévő Nemzeti Színházat nem kérdezzük le még egyszer. Külön vetítési időpontok külön találatok; a miskolci források csak akkor futnak, ha Miskolc nincs kizárva a településszűrővel. A Worker a korábbi `/source/…` útvonalakat továbbra is kiszolgálja; az új adapterek a `/fetch?source=…&resource=…` útvonalat használják fix célokkal, robots.txt-ellenőrzéssel és korlátozott lapozással.
+
+A böngésző telepítés menüpontjából a BorsodON önálló alkalmazásként megnyitható. Az első sikeres online megnyitás után offline is betölt a felület és a településlista. A legfeljebb 24 órával korábban ellenőrzött, az adott kereséshez mentett találatok régebbi adatként jelenhetnek meg. A Worker-válaszokat a service worker nem tárolja; új adatokhoz, képekhez és külső linkekhez internetkapcsolat kell. A statikus felület módosításakor növeld a [service worker](sw.js) cache-verzióját.
 
 ## Ellenőrzött források
 
@@ -70,11 +76,12 @@ Az utolsó négy forrás adapterét a nyers válaszon ellenőriztük: helyesen o
 
 ## Futtatás és tesztek
 
-- `npm test` — függőségmentes Node-tesztek a dátumokra, földrajzi szűrésre, deduplikációra, párhuzamosságra és a Worker működésére.
-- `node scripts/serve.mjs --fixtures` → `http://127.0.0.1:4173/tests/browser.html` — böngészőteszt szintetikus tesztadatokkal, sikertelen forrással, fokozatos betöltéssel és 320/390/768 px széles nézetekkel. Várt eredmény: `PASS`. A tesztszerver kizárólag helyi felületen figyel.
+- `npm test` — Node-tesztek a dátumokra, földrajzi szűrésre, deduplikációra, párhuzamosságra és a Worker működésére.
+- `npm run build` — szigorú TypeScript-ellenőrzés fájlkibocsátás nélkül; a Wrangler a TypeScript-modult a Worker csomagjába építi.
+- `npm run test:e2e` → `http://127.0.0.1:4173/tests/browser.html` — böngészőben futó E2E teszt a helyi fixture Workerrel: külön mozielőadások, hétvégi lekérés, meglévő szűrők, részleges forráshiba, 320/390/768 px-es nézet és az offline felület települése. Várt eredmény: `PASS`. A tényleges offline újratöltéshez a sikeres online betöltés után a DevTools hálózati nézetében válaszd az **Offline** módot.
 - `node scripts/serve.mjs --live` → `http://127.0.0.1:4173/` (az alkalmazás) és `http://127.0.0.1:4173/tests/live.html` (forrásonkénti jelentés) — a Worker kódja helyben, valódi forrásokkal fut, memóriabeli cache-sel. Ha a hálózat HTTP-proxyt igényel, állítsd be a `HTTPS_PROXY` és a `NODE_USE_ENV_PROXY=1` környezeti változót (Node 24+). A `live.html` a `data-result="pass"` értéket adja, ha legalább egy forrásból valós esemény érkezett.
 - `BORSODON_WORKER_URL=https://….workers.dev node scripts/serve.mjs` — helyi előnézet egy már telepített Workerrel (a Worker `FRONTEND_ORIGIN` értéke ekkor `http://127.0.0.1:4173` legyen).
-- `wrangler deploy --dry-run --config worker/wrangler.toml` — ellenőrzi a Worker csomagolását éles telepítés nélkül.
+- `npm run worker:check` — ellenőrzi a Worker csomagolását éles telepítés nélkül.
 - Helyi CORS-próbához indítsd a `wrangler dev --config worker/wrangler.toml --var FRONTEND_ORIGIN:http://127.0.0.1:4173` parancsot. Az engedélyezett originről érkező GET-előkérésre (`OPTIONS`) a `/source/muha` útvonal 204-et ad. A helyi Wrangler nem ad automatikusan éles Cloudflare-kliensazonosítót, ezért teljes helyi böngészőteszthez használd a fixture módot; éles upstream teszthez a telepített Pages oldalt és Workert.
 
 Az automatikus tesztek, a nyilvános végpontok és a teljes élő lánc (helyben futó Worker-kóddal) ellenőrizve lettek. A Worker telepítve: `https://borsodon.satanadam.workers.dev` (`FRONTEND_ORIGIN = https://iasatan.github.io`, 2026. december 15.); mind a 13 forrás 200-as választ adott rajta keresztül, az edge cache (`X-Source-Cache: miss` → `hit`) működik, idegen vagy hiányzó origin 403-at, tetszőleges URL-paraméter 400-at, ismeretlen forrás 404-et kap. A GitHub Pages-oldal még nincs közzétéve.

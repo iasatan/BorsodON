@@ -2,5 +2,17 @@
   "name": "borsodon",
   "private": true,
   "type": "module",
-  "scripts": { "test": "node --test" }
+  "scripts": {
+    "test": "node --test",
+    "build": "tsc",
+    "serve": "node scripts/serve.mjs",
+    "test:e2e": "node scripts/serve.mjs --fixtures",
+    "worker:dev": "wrangler dev --config worker/wrangler.toml --var FRONTEND_ORIGIN:http://127.0.0.1:4173",
+    "worker:deploy": "wrangler deploy --config worker/wrangler.toml",
+    "worker:check": "wrangler deploy --dry-run --config worker/wrangler.toml"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "wrangler": "^4.56.0"
+  }
 }

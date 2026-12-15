@@ -80,6 +80,7 @@ export function deduplicate(events) {
     for (const field of Object.keys(first)) merged[field] ??= event[field];
     merged.last_verified = [first.last_verified, event.last_verified].filter(Boolean).sort().at(-1) ?? null;
     if (event.status === 'cancelled') merged.status = 'cancelled';
+    else if (event.status === 'postponed' && merged.status !== 'cancelled') merged.status = 'postponed';
     const links = new Map([...first.sources, ...event.sources].map(link => [`${link.id}|${link.url}`, link]));
     merged.sources = [...links.values()];
     unique.set(key, merged);

@@ -2,7 +2,16 @@ import { addDays, today, validDay, weekend } from './dates.js';
 import { categories, deduplicate } from './events.js';
 import { displayDay, filterEvents } from './filters.js';
 import { geography } from './geo.js';
+import { countyEvents } from './miskolc.js';
 import { collect, eachLimited, jobsFor } from './sources.js';
+
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register(new URL('../sw.js', import.meta.url)).catch(error => {
+      console.warn('Az offline mód nem telepíthető:', error);
+    });
+  }, { once: true });
+}
 
 const $ = id => document.getElementById(id);
 const make = (tag, content, className) => {
@@ -62,6 +71,7 @@ function card(event) {
   body.append(make('p', time, 'stamp'), make('h3', event.title),
     make('p', [event.municipality, event.venue, event.address].filter(Boolean).join(' · ')));
   if (event.status === 'cancelled') body.append(make('p', 'Elmarad', 'cancelled'));
+  if (event.status === 'postponed') body.append(make('p', 'Elhalasztva', 'cancelled'));
   body.append(make('span', event.category ?? 'Egyéb', 'tag'));
   if (event.description) body.append(make('p', event.description));
   const facts = [event.price ?? (event.is_free === true ? 'Ingyenes' : null),
@@ -76,7 +86,7 @@ function card(event) {
   if (event.last_verified) body.append(make('p', `Utolsó ellenőrzés: ${verifiedLabel.format(new Date(event.last_verified))}`, 'hint'));
   const actions = make('div', null, 'actions');
   actions.append(external('Részletek', event.source_url, 'action primary'));
-  if (event.ticket_url && event.status !== 'cancelled') actions.append(external('Jegyvásárlás', event.ticket_url, 'action'));
+  if (event.ticket_url && !['cancelled', 'postponed'].includes(event.status)) actions.append(external('Jegyvásárlás', event.ticket_url, 'action'));
   body.append(actions);
   article.append(body);
   item.append(article);
@@ -85,7 +95,10 @@ function card(event) {
 
 function render() {
   if (!geo || !worker) return;
-  const events = deduplicate(jobs.flatMap(job => outcomes.get(job.key)?.events ?? []));
+  const events = deduplicate([
+    ...jobs.flatMap(job => outcomes.get(job.key)?.events ?? []),
+    ...countyEvents(jobs.flatMap(job => outcomes.get(job.key)?.miskolcEvents ?? []), days, geo)
+  ]);
   const results = filterEvents(events, {
     places, categories: selectedCategories, radius: Number($('radius').value),
     reference: $('reference').value, query: $('query').value, sort: $('sort').value,
@@ -98,7 +111,9 @@ function render() {
   text('count', `${results.length} találat · ${checked}/${jobs.length} sikeresen ellenőrzött forrás`);
   const empty = events.length ? 'A szűrőknek nincs megfelelő találat.' : 'A lekérdezett forrásokban nincs találat erre a dátumra.';
   let status;
-  if (running) status = results.length ? 'Részleges találatok · a keresés még folyik.' : 'Források betöltése…';
+  if (!navigator.onLine) status = 'Nincs internetkapcsolat.' +
+    (events.length ? ' Korábbi ellenőrzésből származó adatok láthatók.' : ' Erre a dátumra nincs mentett adat.');
+  else if (running) status = results.length ? 'Részleges találatok · a keresés még folyik.' : 'Források betöltése…';
   else if (states.every(state => state === 'failed' || state === 'stale')) status = 'Az élő adatgyűjtés sikertelen.' +
     (events.length ? ' Korábbi ellenőrzésből származó adatok láthatók.' : '');
   else if (incomplete) status = `A feldolgozás befejeződött, de egyes források nem vagy csak részben érhetők el.${results.length ? '' : ` ${empty}`}`;
@@ -184,6 +199,8 @@ function renderPlaces() {
 }
 
 function initializeControls() {
+  window.addEventListener('offline', () => discover());
+  window.addEventListener('online', () => discover(true));
   for (const name of geo.points.keys()) {
     $('municipalities').append(new Option(name));
     $('reference').append(new Option(name, name));

@@ -1,5 +1,6 @@
 import { addDays, today, validDay } from '../js/dates.js';
 import { maxCityPage, sourceList } from '../js/source-list.js';
+import { miskolcAgent, miskolcRoute, robotsPolicy } from './miskolc.ts';
 
 const freshFor = 15 * 60_000;
 const maxBytes = 2 * 1024 * 1024;
@@ -7,7 +8,8 @@ const pending = new Map();
 const types = {
   html: ['text/html', 'application/xhtml+xml'],
   json: ['application/json'],
-  xml: ['application/rss+xml', 'application/xml', 'text/xml']
+  xml: ['application/rss+xml', 'application/xml', 'text/xml'],
+  calendar: ['text/calendar', 'application/ics', 'application/octet-stream', 'text/plain']
 };
 const hosts = new Set([
   'programajanlo.miskolc.hu', 'muhamiskolc.hu', 'programodvan.tiszaujvaros.hu', 'kolorcity.hu',
@@ -20,6 +22,11 @@ function plain(message, status, headers = {}) {
 }
 
 function resolve(requestUrl, now) {
+  if (requestUrl.pathname === '/fetch') {
+    const route = miskolcRoute(requestUrl.searchParams, validDay);
+    return route ? { id: requestUrl.searchParams.get('source'), source: { type: route.type }, target: route.target, miskolc: true }
+      : { failure: plain('Invalid source resource or parameters', 400) };
+  }
   const id = /^\/source\/([a-z]+)$/.exec(requestUrl.pathname)?.[1];
   if (!id || !Object.hasOwn(sourceList, id)) return { failure: plain('Unknown source', 404) };
   const source = sourceList[id];
@@ -45,8 +52,8 @@ function resolve(requestUrl, now) {
   return { id, source, target };
 }
 
-async function boundedBody(response) {
-  if (!response.body || Number(response.headers.get('Content-Length')) > maxBytes) {
+async function boundedBody(response, limit = maxBytes) {
+  if (!response.body || Number(response.headers.get('Content-Length')) > limit) {
     await response.body?.cancel();
     throw new Error('Invalid upstream response length');
   }
@@ -56,7 +63,7 @@ async function boundedBody(response) {
   try {
     for (let result = await reader.read(); !result.done; result = await reader.read()) {
       bytes += result.value.byteLength;
-      if (bytes > maxBytes) {
+      if (bytes > limit) {
         await reader.cancel();
         throw new Error('Upstream response exceeds limit');
       }
@@ -68,11 +75,11 @@ async function boundedBody(response) {
   return new Uint8Array(await new Blob(chunks).arrayBuffer());
 }
 
-async function sourceResponse(target, source, network) {
+async function sourceResponse(target, source, network, miskolc) {
   const signal = AbortSignal.timeout(8_000);
   const response = await network(target, {
     redirect: 'manual', signal,
-    headers: { Accept: types[source.type].join(', '), 'User-Agent': 'BorsodON/1.0 (public event calendar)' }
+    headers: { Accept: types[source.type].join(', '), 'User-Agent': miskolc ? miskolcAgent : 'BorsodON/1.0 (public event calendar)' }
   });
   const mime = response.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase();
   if (response.status !== 200 || !types[source.type].includes(mime)) {
@@ -85,7 +92,42 @@ async function sourceResponse(target, source, network) {
   } });
 }
 
+async function checkRobots(target, cache, network, nextRequest, robotsPending, limit) {
+  const robots = new URL('/robots.txt', target);
+  const key = new Request(robots);
+  let policyText = robotsPending.get(robots.href);
+  if (!policyText) {
+    policyText = (async () => {
+      const saved = await cache.match(key);
+      if (saved) return saved.text();
+      await limit();
+      const response = await network(robots, {
+        redirect: 'manual', signal: AbortSignal.timeout(8_000),
+        headers: { 'User-Agent': miskolcAgent, Accept: 'text/plain' }
+      });
+      let text = '';
+      if (response.status === 200 && /^text\/plain(?:;|$)/i.test(response.headers.get('Content-Type') ?? '')) {
+        text = new TextDecoder().decode(await boundedBody(response, 64 * 1024));
+      } else {
+        await response.body?.cancel();
+        if (response.status !== 404) throw new Error('Unusable robots.txt');
+      }
+      await cache.put(key, new Response(text, { headers: { 'Cache-Control': 'public, max-age=3600' } }));
+      return text;
+    })().finally(() => robotsPending.delete(robots.href));
+    robotsPending.set(robots.href, policyText);
+  }
+  const { allowed, delay } = robotsPolicy(await policyText, target);
+  if (!allowed || delay > 30) throw new Error('Resource not allowed by robots.txt');
+  const now = Date.now();
+  const scheduled = Math.max(now, nextRequest.get(target.hostname) ?? 0);
+  if (scheduled - now > 8_000) throw new Error('Source queue full');
+  nextRequest.set(target.hostname, scheduled + delay * 1_000);
+  if (scheduled > now) await new Promise(resolve => setTimeout(resolve, scheduled - now));
+}
+
 export function createWorker({ network = fetch, getCache = () => caches.default, currentDay = today } = {}) {
+  const nextRequest = new Map(), robotsPending = new Map();
   return {
     async fetch(request, env) {
       const origin = request.headers.get('Origin');
@@ -104,7 +146,7 @@ export function createWorker({ network = fetch, getCache = () => caches.default,
         return new Response(response.body, { status: response.status, headers });
       };
       const url = new URL(request.url);
-      const { id, source, target, failure } = resolve(url, currentDay());
+      const { id, source, target, failure, miskolc } = resolve(url, currentDay());
       if (failure) return cors(failure);
       if (request.method === 'OPTIONS') {
         if (request.headers.get('Access-Control-Request-Method') !== 'GET' ||
@@ -118,7 +160,9 @@ export function createWorker({ network = fetch, getCache = () => caches.default,
       if (!env.CLIENT_LIMIT || !env.UPSTREAM_LIMIT || !ip) return cors(plain('Rate limiter unavailable', 503));
       try {
         if (!(await env.CLIENT_LIMIT.limit({ key: ip })).success) return cors(plain('Client rate limit', 429, { 'Retry-After': '60' }));
-        const key = new Request(`${url.origin}/__borsodon_cache/v1/${id}${target.search}`);
+        const key = new Request(miskolc
+          ? `${url.origin}/__borsodon_cache/v2/${target.hostname}${target.pathname}${target.search}`
+          : `${url.origin}/__borsodon_cache/v1/${id}${target.search}`);
         const cache = getCache();
         const saved = await cache.match(key);
         if (saved && Date.now() - Date.parse(saved.headers.get('X-Verified-At')) < freshFor) return cors(saved, 'hit');
@@ -126,8 +170,12 @@ export function createWorker({ network = fetch, getCache = () => caches.default,
         if (!pending.has(refreshKey)) {
           if (pending.size >= 24) return saved ? cors(saved, 'stale') : cors(plain('Source queue full', 503));
           const refresh = (async () => {
-            if (!(await env.UPSTREAM_LIMIT.limit({ key: id })).success) throw new Error('Upstream rate limit');
-            const result = await sourceResponse(target, source, network);
+            const limit = async () => {
+              if (!(await env.UPSTREAM_LIMIT.limit({ key: target.hostname })).success) throw new Error('Upstream rate limit');
+            };
+            if (miskolc) await checkRobots(target, cache, network, nextRequest, robotsPending, limit);
+            await limit();
+            const result = await sourceResponse(target, source, network, miskolc);
             try {
               await cache.put(key, result.clone());
             } catch (error) {

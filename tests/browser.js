@@ -9,8 +9,8 @@ function assert(value, message) {
   if (!value) throw new Error(message);
 }
 async function until(check, message) {
-  for (let turn = 0; turn < 200; turn++) {
-    if (check()) return;
+  for (let turn = 0; turn < 400; turn++) {
+    if (await check()) return;
     await new Promise(resolve => setTimeout(resolve, 25));
   }
   throw new Error(message);
@@ -31,7 +31,12 @@ async function smoke() {
   await until(() => $('cards').textContent.includes('Tesztesemény'), 'Successful source did not render');
   assert($('status').textContent.includes('Részleges találatok'), 'Results did not appear before the slow source finished');
   await until(() => $('status').textContent.includes('befejeződött'), 'Sources did not finish');
-  assert($('count').textContent.includes('1/'), 'Successful source count is wrong');
+  await until(() => $('cards').textContent.includes('Tesztvetítés'), 'Cinema source did not render');
+  assert($('count').textContent.includes('2/'), 'Successful source count is wrong');
+  const screenings = () => [...$('cards').children].filter(card => card.textContent.includes('Tesztvetítés'));
+  assert(screenings().length === 2, 'Cinema showtimes were lost, merged or assigned an incorrect city');
+  assert(screenings()[0].textContent.includes('18:30') && screenings()[1].textContent.includes('20:30'),
+    'Cinema start times did not survive the Worker and browser pipeline');
   assert($('source-status').textContent.includes('nem érhető el'), 'Failed sources were hidden');
   assert($('municipalities').options.length === 358, 'County dataset did not load');
   $('more-filters').open = true;
@@ -49,10 +54,20 @@ async function smoke() {
   $('add-place').click();
   await until(() => $('count').textContent.startsWith('0 találat'), 'Municipality filter did not remove the out-of-town result');
   assert($('chosen').textContent.includes('Tokaj'), 'Municipality selection did not persist');
+  assert(!$('source-status').textContent.includes('Programradar'), 'Miskolc-only sources were not skipped');
   $('clear').click();
   await until(() => $('cards').textContent.includes('Tesztesemény'), 'Clearing filters did not restore the result');
   $('weekend').click();
   assert($('weekend').getAttribute('aria-pressed') === 'true', 'Weekend selector did not activate');
+  await until(() => screenings().length === 4, 'Cinema did not request both weekend days');
+
+  await until(async () => Boolean((await navigator.serviceWorker.getRegistration('/'))?.active),
+    'Service worker failed to install');
+  const page = await caches.match('/index.html');
+  assert(page?.ok && (await caches.match('/data/municipalities.json'))?.ok, 'Offline app shell is incomplete');
+  const shellCache = (await caches.keys()).find(key => key.startsWith(`borsodon-shell:${location.origin}/:`));
+  assert(shellCache && (await (await caches.open(shellCache)).keys()).every(request => new URL(request.url).origin === location.origin),
+    'External source API responses should not be cached by the service worker');
 }
 
 function adapters() {
@@ -101,7 +116,7 @@ function adapters() {
 try {
   adapters();
   await smoke();
-  report.textContent = 'PASS: JSON/HTML/RSS adapters, progressive results, source failure, municipality selection, 320/390/768 px layout.';
+  report.textContent = 'PASS: adapters, progressive results, source failure, municipality selection, weekend screenings, responsive layout and offline shell.';
   report.dataset.result = 'pass';
 } catch (error) {
   report.textContent = `FAIL: ${error.message}`;

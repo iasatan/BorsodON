@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorker } from '../worker/index.js';
+import { validDay } from '../js/dates.js';
+import { miskolcRoute } from '../worker/miskolc.ts';
 
 const origin = 'https://test.github.io';
 const allow = { limit: async () => ({ success: true }) };
@@ -89,4 +91,51 @@ test('Worker caches fresh payloads and labels stale data on failed refresh', asy
   assert.equal(stale.headers.get('X-Source-Cache'), 'stale');
   assert.equal(stale.headers.get('X-Verified-At'), oldStamp);
   assert.equal(calls, 2);
+});
+
+test('Miskolc resources use fixed hosts, validate parameters and share the existing Worker contract', async () => {
+  const targets = [];
+  const { run } = setup(url => {
+    targets.push(url.href);
+    if (url.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /api/events/');
+    return Response.json({ vetitesek: [] });
+  });
+  const cinema = '/fetch?source=cinema&resource=calendar&date=2026-12-19';
+  for (const path of [`${cinema}&date=2026-12-20`, `${cinema}&url=https://example.test`, `${cinema}&page=0`,
+    '/fetch?source=visit&resource=detail&slug=%2e%2e', '/fetch?source=mkk&resource=calendar&date=2026-02-30']) {
+    assert.equal((await run(path)).status, 400, path);
+  }
+  assert.equal((await run(cinema, { origin: 'https://other.example.test' })).status, 403);
+  const ok = await run(cinema);
+  assert.equal(ok.status, 200);
+  assert.ok(ok.headers.get('X-Verified-At'));
+  assert.equal((await run(cinema)).headers.get('X-Source-Cache'), 'hit');
+  assert.equal((await run('/fetch?source=radar&resource=detail&slug=0123456789abcdef')).status, 502);
+  assert.deepEqual(targets, ['https://programradar.hu/robots.txt', 'https://programradar.hu/api/mozi?tol=2026-12-19&ig=2026-12-19']);
+});
+
+test('all imported adapters preserve their published resource contract', () => {
+  const resolve = query => miskolcRoute(new URLSearchParams(query), validDay);
+  const fixed = [
+    ['visit', 'feed', 'https://www.visitmiskolc.hu/hu/esemenyek/rss.xml', 'xml'],
+    ['visit', 'detail&slug=tel', 'https://www.visitmiskolc.hu/hu/esemenyek/tel', 'html'],
+    ['mkk', 'list', 'https://miskolcikultkozpont.hu/programok', 'html'],
+    ['mkk', 'detail&slug=tel', 'https://miskolcikultkozpont.hu/program/tel', 'html'],
+    ['radar', 'list', 'https://programradar.hu/programok/miskolc', 'html'],
+    ['radar', 'detail&slug=0123456789abcdef', 'https://programradar.hu/api/events/0123456789abcdef', 'json'],
+    ['library', 'feed', 'https://www.rfmlib.hu/events/?ical=1', 'calendar'],
+    ['mso', 'list', 'https://mso.hu/koncertnaptar', 'html'],
+    ['dvtk', 'list', 'https://dvtk.eu/merkozesek', 'html']
+  ];
+  for (const [source, resource, url, type] of fixed) {
+    const route = resolve(`source=${source}&resource=${resource}`);
+    assert.equal(route?.target.href, url);
+    assert.equal(route.type, type);
+  }
+  const calendar = resolve('source=mkk&resource=calendar&date=2026-12-19&page=7');
+  assert.equal(calendar.target.origin + calendar.target.pathname, 'https://miskolcikultkozpont.hu/get-programs-ajax');
+  assert.deepEqual(Object.fromEntries(calendar.target.searchParams), {
+    'filterParams[startDate]': '2026-12-19', 'filterParams[endDate]': '2026-12-19', offset: '7'
+  });
+  assert.equal(resolve('source=mkk&resource=calendar&date=2026-12-19&page=8'), null);
 });

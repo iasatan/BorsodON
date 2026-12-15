@@ -7,6 +7,8 @@ import { filterEvents } from '../js/filters.js';
 import { geography, haversine } from '../js/geo.js';
 import { eachLimited, jobsFor } from '../js/sources.js';
 import { cityPage } from '../js/adapters/feeds.js';
+import { countyEvents, miskolcSources } from '../js/miskolc.js';
+import { normalizeEvent } from '../site/lib/events.js';
 
 const rows = JSON.parse(readFileSync(new URL('../data/municipalities.json', import.meta.url), 'utf8'));
 const geo = geography(rows);
@@ -79,6 +81,26 @@ test('date selection plans recent city queries and retains regional sources', ()
   assert.ok(planned.includes('zemplen') && planned.includes('county'));
   assert.ok(!planned.includes('miskolc') && !planned.includes('ozd'));
   assert.ok(!jobsFor(['2000-01-01'], new Set(), '2026-12-15').some(x => x.source.id === 'miskolc'));
+  assert.ok(!planned.includes('cinema'));
+  const [cinema] = jobsFor(['2026-12-19', '2026-12-20'], new Set(['Miskolc']), '2026-12-15')
+    .filter(job => job.source.id === 'cinema');
+  assert.deepEqual(cinema.dates, ['2026-12-19', '2026-12-20']);
+});
+
+test('Miskolc schedule restrictions are applied before combining with county results', () => {
+  const report = (id, fields) => normalizeEvent({
+    title: 'Téli kiállítás', start: '2026-12-18T18:00', end: '2026-12-21', venue: 'MÜHA',
+    sourceUrl: `https://example.test/${id}`, ...fields
+  }, miskolcSources.find(source => source.id === id), verification);
+  const events = [
+    report('mkk', { occurrenceDates: ['2026-12-18', '2026-12-20'], excludedDates: ['2026-12-19'] }),
+    report('visit', {})
+  ];
+  assert.deepEqual(countyEvents(events, ['2026-12-19'], geo), []);
+  const [event] = countyEvents(events, ['2026-12-19', '2026-12-20'], geo);
+  assert.equal(event.start_datetime, '2026-12-20');
+  assert.equal(event.municipality, 'Miskolc');
+  assert.deepEqual(event.sources.map(item => item.id), ['mkk', 'visit']);
 });
 
 test('JSON feed keeps all-day time unknown and retains separate performances', () => {
