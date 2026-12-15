@@ -77,7 +77,7 @@ Az utolsó négy forrás adapterét a nyers válaszon ellenőriztük: helyesen o
 - `wrangler deploy --dry-run --config worker/wrangler.toml` — ellenőrzi a Worker csomagolását éles telepítés nélkül.
 - Helyi CORS-próbához indítsd a `wrangler dev --config worker/wrangler.toml --var FRONTEND_ORIGIN:http://127.0.0.1:4173` parancsot. Az engedélyezett originről érkező GET-előkérésre (`OPTIONS`) a `/source/muha` útvonal 204-et ad. A helyi Wrangler nem ad automatikusan éles Cloudflare-kliensazonosítót, ezért teljes helyi böngészőteszthez használd a fixture módot; éles upstream teszthez a telepített Pages oldalt és Workert.
 
-Az automatikus tesztek, a nyilvános végpontok és a teljes élő lánc (helyben futó Worker-kóddal) ellenőrizve lettek; éles GitHub Pages/Cloudflare telepítés nem készült, ezért a Cloudflare-specifikus részek (edge cache, rate-limit binding) éles működését a telepítés 6. lépése ellenőrzi.
+Az automatikus tesztek, a nyilvános végpontok és a teljes élő lánc (helyben futó Worker-kóddal) ellenőrizve lettek. A Worker telepítve: `https://borsodon.satanadam.workers.dev` (`FRONTEND_ORIGIN = https://iasatan.github.io`, 2026. december 15.); mind a 13 forrás 200-as választ adott rajta keresztül, az edge cache (`X-Source-Cache: miss` → `hit`) működik, idegen vagy hiányzó origin 403-at, tetszőleges URL-paraméter 400-at, ismeretlen forrás 404-et kap. A GitHub Pages-oldal még nincs közzétéve.
 
 ## Új forrás hozzáadása
 

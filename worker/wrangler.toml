@@ -5,7 +5,7 @@ workers_dev = true
 preview_urls = false
 
 [vars]
-FRONTEND_ORIGIN = "https://YOUR-NAME.github.io"
+FRONTEND_ORIGIN = "https://iasatan.github.io"
 
 [[ratelimits]]
 name = "CLIENT_LIMIT"
