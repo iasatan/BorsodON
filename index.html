@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="hu">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Nyilvánosan meghirdetett programok Borsod-Abaúj-Zemplén vármegyében, dátum és település szerint.">
+  <meta name="borsodon-worker" content="">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; img-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>Borsod Programok</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#results">Ugrás a találatokhoz</a>
+  <header class="masthead">
+    <div class="wrap">
+      <p class="brand"><span aria-hidden="true"></span> BorsodON</p>
+      <h1>Borsod Programok</h1>
+      <p class="subtitle">Programok Borsod-Abaúj-Zemplén vármegyében</p>
+    </div>
+  </header>
+  <main class="wrap">
+    <noscript><p class="notice">A programok kereséséhez JavaScript szükséges.</p></noscript>
+    <section class="panel" aria-labelledby="when-title">
+      <h2 id="when-title">Mikor keresel programot?</h2>
+      <div class="date-row">
+        <button id="previous" type="button" aria-label="Előző nap" title="Előző nap">←</button>
+        <input id="date" type="date" aria-label="Keresett dátum" min="1000-01-01" max="9999-12-31" required>
+        <button id="next" type="button" aria-label="Következő nap" title="Következő nap">→</button>
+      </div>
+      <div class="chips" aria-label="Gyors dátumválasztás">
+        <button id="today" type="button">Ma</button>
+        <button id="tomorrow" type="button">Holnap</button>
+        <button id="weekend" type="button" aria-pressed="false">Hétvége</button>
+      </div>
+      <p class="hint" id="selected-date"></p>
+    </section>
+    <section class="panel" aria-labelledby="filter-title">
+      <h2 id="filter-title">Keresés és szűrők</h2>
+      <div class="grid">
+        <label>Kulcsszó
+          <input id="query" type="search" placeholder="Pl. koncert, kastély" maxlength="160">
+        </label>
+        <div>
+          <label for="place">Település hozzáadása</label>
+          <div class="place-entry">
+            <input id="place" type="search" list="municipalities" placeholder="Teljes vármegye" autocomplete="off" aria-describedby="place-message">
+            <button type="button" id="add-place">Hozzáadás</button>
+          </div>
+          <datalist id="municipalities"></datalist>
+          <p id="place-message" class="hint" role="status"></p>
+          <div id="chosen" class="chips" aria-label="Kiválasztott települések"></div>
+        </div>
+      </div>
+      <details class="filter-details" id="more-filters">
+        <summary>További szűrők</summary>
+        <div class="grid">
+          <label>Távolság
+            <select id="radius" aria-describedby="distance-note">
+              <option value="">Teljes vármegye</option>
+              <option value="10">10 km</option><option value="25">25 km</option>
+              <option value="50">50 km</option><option value="75">75 km</option>
+              <option value="100">100 km</option>
+            </select>
+          </label>
+          <label>Kiinduló település <select id="reference" aria-describedby="distance-note"></select></label>
+          <p id="distance-note" class="hint full">A távolság légvonalban értendő, nem közúton. Pontos helyszín hiányában a település középpontját használjuk.</p>
+          <label>Ár
+            <select id="free"><option value="">Mindegy</option><option value="yes">Ingyenes</option><option value="no">Fizetős</option></select>
+          </label>
+          <label>Családbarát
+            <select id="family"><option value="">Mindegy</option><option value="yes">Igen</option><option value="no">Nem</option></select>
+          </label>
+          <label>Helyszíntípus
+            <select id="setting"><option value="">Mindegy</option><option value="indoor">Beltéri</option><option value="outdoor">Szabadtéri</option></select>
+          </label>
+        </div>
+        <fieldset><legend>Kategóriák</legend><div class="chips" id="categories"></div></fieldset>
+        <button type="button" id="clear" class="secondary">Szűrők törlése</button>
+      </details>
+    </section>
+    <section aria-labelledby="results-title" id="results" tabindex="-1">
+      <div class="results-heading">
+        <div><h2 id="results-title">Programok</h2><p id="count" class="hint"></p></div>
+        <label>Rendezés
+          <select id="sort"><option value="time">Kezdés</option><option value="distance">Távolság</option>
+            <option value="place">Település</option><option value="category">Kategória</option></select>
+        </label>
+      </div>
+      <p id="status" class="notice" role="status">Az alkalmazás betöltése…</p>
+      <ul class="results-grid" id="cards" aria-label="Találatok"></ul>
+      <details class="panel source-panel" id="source-panel" hidden>
+        <summary>Források és állapotuk</summary>
+        <ul id="source-status"></ul>
+        <button type="button" id="retry">Újraellenőrzés</button>
+      </details>
+    </section>
+  </main>
+  <footer class="wrap">
+    <p>A találatok a csatlakoztatott nyilvános forrásokból származnak, nem fednek le minden rendezvényt. Indulás előtt ellenőrizd a szervező tájékoztatását.</p>
+    <p>Településadatok: <a href="https://www.wikidata.org/wiki/Q188895">Wikidata</a>, KSH-azonosító és vármegyei besorolás alapján.</p>
+  </footer>
+</body>
+</html>

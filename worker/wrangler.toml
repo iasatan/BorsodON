@@ -1,0 +1,18 @@
+name = "borsodon"
+main = "index.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+FRONTEND_ORIGIN = "https://YOUR-NAME.github.io"
+
+[[ratelimits]]
+name = "CLIENT_LIMIT"
+namespace_id = "73010"
+simple = { limit = 90, period = 60 }
+
+[[ratelimits]]
+name = "UPSTREAM_LIMIT"
+namespace_id = "73011"
+simple = { limit = 18, period = 60 }
